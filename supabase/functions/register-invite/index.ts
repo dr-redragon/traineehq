@@ -227,7 +227,17 @@ Deno.serve(async (req) => {
 
     // Somebody whose account is made for a register runs it as a facilitator
     // of the register's specialty. An existing account keeps whatever it has.
-    if (isNew) await grantFacilitator(admin, account.id, register.deanery_id, register.specialty_id);
+    // A new account is a TraineeHQ account, so it also gets the trainee row
+    // every TraineeHQ account holds: sign-up no longer adds one (the shared
+    // backend also serves The Register app, whose sign-ups are not members).
+    if (isNew) {
+      const { error: traineeErr } = await admin.from("user_roles").upsert(
+        { user_id: account.id, role: "trainee", deanery_id: register.deanery_id },
+        { onConflict: "user_id,role", ignoreDuplicates: true },
+      );
+      if (traineeErr) console.error("trainee role failed:", traineeErr);
+      await grantFacilitator(admin, account.id, register.deanery_id, register.specialty_id);
+    }
 
     // ------------------------------------------------------------ admission --
     const { error: memberErr } = await admin

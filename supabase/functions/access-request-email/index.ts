@@ -228,7 +228,7 @@ async function applyGrant(
   admin: ReturnType<typeof getSupabaseAdmin>, userId: string, grant: Grant,
 ): Promise<string> {
   const { role, deaneryId, specialtyIds } = grant;
-  // Every account keeps its trainee row (the signup trigger adds one); give it the deanery.
+  // Every account keeps its trainee row; this grants it (sign-up does not), with the deanery.
   await admin.from("user_roles").upsert(
     { user_id: userId, role: "trainee", deanery_id: deaneryId },
     { onConflict: "user_id,role" },
@@ -862,6 +862,16 @@ Deno.serve(async (req) => {
           throw new Error(`Failed to create user account: ${createError.message}`);
         }
         userId = newUser?.user?.id;
+        // An approved request makes a TraineeHQ account, and every one keeps a
+        // trainee row. Sign-up no longer adds it (the shared backend also serves
+        // The Register app, whose sign-ups are not TraineeHQ members).
+        if (userId) {
+          const { error: traineeErr } = await supabaseAdmin.from("user_roles").upsert(
+            { user_id: userId, role: "trainee", deanery_id: request.deanery_id ?? null },
+            { onConflict: "user_id,role", ignoreDuplicates: true },
+          );
+          if (traineeErr) console.error("trainee role failed:", traineeErr);
+        }
       }
 
       // 2. Assign trainee to the specialty the request was for. A register's

@@ -22,6 +22,8 @@ create table if not exists auth.users (
   -- handle_new_user() reads first_name/last_name out of this.
   raw_user_meta_data jsonb not null default '{}'::jsonb
 );
+-- Real auth.users has it; The Register's invitation functions read it.
+alter table auth.users add column if not exists email_confirmed_at timestamptz default now();
 
 -- In Supabase this reads the `sub` claim of the request's JWT. Here it reads a
 -- session GUC so a test can become any user with `set local`.

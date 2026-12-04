@@ -187,7 +187,17 @@ Deno.serve(async (req) => {
     }
     if (!userId) return json({ error: "Could not create user" }, 500);
 
-    // --- Apply the requested role (trigger already inserted 'trainee') ---
+    // --- Apply the requested role ---
+    // Every TraineeHQ account keeps a trainee row. Sign-up no longer adds one
+    // (the shared backend also serves The Register app, whose sign-ups are not
+    // TraineeHQ members), so it is granted here. Never lowers an existing row.
+    {
+      const { error: traineeErr } = await admin.from("user_roles").upsert(
+        { user_id: userId, role: "trainee", deanery_id: deaneryId },
+        { onConflict: "user_id,role", ignoreDuplicates: true },
+      );
+      if (traineeErr) return json({ error: `Role assignment failed: ${traineeErr.message}` }, 500);
+    }
     // Clear only the rows the caller could have removed themselves: never a
     // super admin's role unless the caller is one, never a global admin row
     // unless super, and never a role scoped to a deanery the caller does not

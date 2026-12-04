@@ -74,7 +74,15 @@ export class RegisterConflictError extends Error {
 export async function fetchRegisterDirectory(): Promise<RegisterDirectoryEntry[]> {
   const { data, error } = await untyped.rpc("register_directory");
   raise(error);
-  return (data ?? []) as RegisterDirectoryEntry[];
+  return ((data ?? []) as RegisterDirectoryEntry[]).filter(isTraineeHqRegister);
+}
+
+/**
+ * The backend is shared with The Register app, whose registers belong to no
+ * deanery or specialty. Those are run from the app; TraineeHQ lists its own.
+ */
+function isTraineeHqRegister(r: { deanery_name?: string | null; specialty_name?: string | null }) {
+  return !!r.deanery_name && !!r.specialty_name;
 }
 
 export async function fetchRegisterStore(registerId: string): Promise<RegisterStore | null> {
@@ -330,7 +338,7 @@ export async function restoreRegister(registerId: string): Promise<void> {
 export async function fetchRegisterArchive(): Promise<ArchivedRegister[]> {
   const { data, error } = await untyped.rpc("register_archive");
   raise(error);
-  return (data ?? []) as ArchivedRegister[];
+  return ((data ?? []) as ArchivedRegister[]).filter(isTraineeHqRegister);
 }
 
 /**
