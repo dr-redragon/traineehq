@@ -191,6 +191,11 @@ export interface PublicSession {
   location: string | null;
   local_id: string | null;
   form: FeedbackForm | null;
+  /** The register's day options as stored; read them with readOptions(). */
+  options?: unknown;
+  /** 'event' for a one-day event made in The Register app. */
+  kind?: "regular" | "event";
+  organisation?: string | null;
 }
 
 /** A name for the sign-in dropdown. Never an address — only whether we hold one. */
@@ -203,6 +208,8 @@ export interface RosterEntry {
 export interface PublicRoster {
   trainees: RosterEntry[];
   sessions: { id: string; month: string; title: string }[];
+  /** The register's own grade list, or null for the defaults. */
+  grades?: string[] | null;
 }
 
 export interface RegisterAttendee {

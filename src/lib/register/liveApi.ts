@@ -14,8 +14,18 @@ import type {
  * from it rather than trusting a caller to name one.
  */
 
-async function callApi<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("register-api", {
+/**
+ * The two anonymous actions (check-in and feedback) go to The Register app's
+ * `app-register-api`, deployed beside this one on the shared backend. It is
+ * this function's anonymous half plus each register's day options (consent
+ * boxes, optional email, its own grades, automatic certificates); for a
+ * register that sets none it behaves exactly as `register-api` does. One
+ * check-in path for both apps, so a QR code printed by either works here.
+ */
+const ANON_FUNCTION = "app-register-api";
+
+async function callApi<T>(action: string, body: Record<string, unknown> = {}, fn = "register-api"): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(fn, {
     body: { action, ...body },
   });
 
@@ -70,6 +80,8 @@ export async function checkIn(args: {
   email: string;
   grade?: string;
   localTraineeId?: string | null;
+  /** Ids of the consent boxes they ticked (app events only). */
+  consents?: string[];
 }): Promise<{ enrolled: boolean; attendee: { id: string; name: string } }> {
   return callApi("check-in", {
     session_id: args.sessionId,
@@ -77,7 +89,8 @@ export async function checkIn(args: {
     email: args.email,
     grade: args.grade ?? null,
     local_trainee_id: args.localTraineeId ?? null,
-  });
+    consents: args.consents ?? [],
+  }, ANON_FUNCTION);
 }
 
 export async function submitFeedback(args: {
@@ -93,7 +106,7 @@ export async function submitFeedback(args: {
     overall_rating: args.overallRating,
     answers: args.answers,
     comments: args.comments ?? "",
-  });
+  }, ANON_FUNCTION);
 }
 
 // --------------------------------------------------------------------- member

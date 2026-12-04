@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Loader2 } from "lucide-react";
@@ -10,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RegisterPageShell } from "@/components/register/RegisterPageShell";
 import { FeedbackQuestionField } from "@/components/register/FeedbackQuestionField";
 import { fetchPublicSession, submitFeedback } from "@/lib/register/liveApi";
+import { readOptions } from "@/lib/register/options";
 import { recallCheckIn } from "@/lib/register/checkInMemory";
 
 type Answers = Record<string, string | number | string[]>;
@@ -23,7 +25,8 @@ type Answers = Record<string, string | number | string[]>;
  * by whom, which is the only reason anybody answers honestly.
  */
 export default function Feedback() {
-  const sessionId = new URLSearchParams(window.location.search).get("s") ?? "";
+  const [params] = useSearchParams();
+  const sessionId = params.get("s") ?? "";
   const remembered = useMemo(() => recallCheckIn(sessionId), [sessionId]);
 
   const [identifier, setIdentifier] = useState(remembered?.attendeeId ?? "");
@@ -61,6 +64,13 @@ export default function Feedback() {
     </Message></Shell>;
   }
 
+  const options = readOptions(session.data.options);
+  if (!options.feedback) {
+    return <Shell><Message title="This day is not collecting feedback">
+      Thank you for coming. There is nothing more to fill in.
+    </Message></Shell>;
+  }
+
   if (done) {
     return (
       <Shell>
@@ -75,6 +85,11 @@ export default function Feedback() {
                 ? "We have your feedback for this teaching day already."
                 : "Your answers are anonymous — they are stored with no name attached."}
             </p>
+            {done === "recorded" && options.certificates === "after-feedback" && (
+              <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+                Your certificate is on its way to the email you signed in with.
+              </p>
+            )}
           </CardContent>
         </Card>
       </Shell>

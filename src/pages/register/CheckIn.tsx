@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Loader2 } from "lucide-react";
@@ -9,7 +10,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { RegisterPageShell } from "@/components/register/RegisterPageShell";
 import { checkIn, fetchPublicRoster, fetchPublicSession } from "@/lib/register/liveApi";
-import { GRADES } from "@/lib/register/constants";
+import { gradesOf } from "@/lib/register/constants";
+import { readOptions } from "@/lib/register/options";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RETENTION_DAYS, privacyLine } from "@/lib/register/checkInCopy";
 import { rememberCheckIn } from "@/lib/register/checkInMemory";
 
 const NOT_LISTED = "__not_listed__";
@@ -24,12 +28,14 @@ const NOT_LISTED = "__not_listed__";
  * held on the person.
  */
 export default function CheckIn() {
-  const sessionId = new URLSearchParams(window.location.search).get("s") ?? "";
+  const [params] = useSearchParams();
+  const sessionId = params.get("s") ?? "";
 
   const [traineeId, setTraineeId] = useState("");
   const [typedName, setTypedName] = useState("");
   const [email, setEmail] = useState("");
   const [grade, setGrade] = useState("");
+  const [ticked, setTicked] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<{ name: string; enrolled: boolean } | null>(null);
   const [problem, setProblem] = useState("");
@@ -52,9 +58,17 @@ export default function CheckIn() {
   const notListed = traineeId === NOT_LISTED;
   const name = notListed ? typedName.trim() : chosen?.name ?? "";
 
+  // What this register asks for at sign-in (Settings › Sign-in).
+  const options = readOptions(session.data?.options);
+  const isEvent = session.data?.kind === "event";
+  // Consent is only ever asked of somebody giving an address, at an event.
+  const boxes = isEvent ? options.consents : [];
+
   // Somebody the register already holds an address for does not have to type it
-  // again; anybody else does, or their certificate has nowhere to go.
-  const emailRequired = notListed || (!!chosen && !chosen.has_email);
+  // again; anybody else does, if the register asks for addresses at all.
+  const emailNeeded = notListed || (!!chosen && !chosen.has_email);
+  const showEmail = options.askEmail !== "off";
+  const emailRequired = options.askEmail === "required" && emailNeeded;
 
   useEffect(() => { setProblem(""); }, [traineeId, typedName, email, grade]);
 
@@ -74,6 +88,13 @@ export default function CheckIn() {
     </Message></Shell>;
   }
 
+  if (!options.qrCheckIn) {
+    return <Shell><Message title="Sign-in is done by the organiser">
+      This day does not use QR sign-in. Let the organiser know you are here and they will mark
+      you present.
+    </Message></Shell>;
+  }
+
   if (done) {
     return (
       <Shell>
@@ -88,13 +109,17 @@ export default function CheckIn() {
             </div>
             {done.enrolled && (
               <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-                You weren't on the register's list, so you've been added to it — you'll be
-                there for future teaching days too.
+                {isEvent
+                  ? "You weren't on the delegate list, so you've been added to it."
+                  : "You weren't on the register's list, so you've been added to it — you'll be there for future teaching days too."}
               </p>
             )}
-            <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-              After the session you'll be asked for a short piece of feedback.
-            </p>
+            {options.feedback && (
+              <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+                After the session you'll be asked for a short piece of feedback
+                {options.certificates === "after-feedback" ? ", and your certificate is emailed to you as soon as you give it." : "."}
+              </p>
+            )}
           </CardContent>
         </Card>
       </Shell>
@@ -111,8 +136,9 @@ export default function CheckIn() {
     setSubmitting(true);
     try {
       const result = await checkIn({
-        sessionId, name, email: email.trim(), grade: grade || undefined,
+        sessionId, name, email: showEmail ? email.trim() : "", grade: options.askGrade ? grade || undefined : undefined,
         localTraineeId: notListed ? null : traineeId || null,
+        consents: showEmail ? ticked : [],
       });
       // Remembered so the feedback form can identify them without ever showing
       // anybody a list of who attended.
@@ -151,9 +177,12 @@ export default function CheckIn() {
                 {(roster.data?.trainees ?? []).map((t) => (
                   <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
                 ))}
-                <SelectItem value={NOT_LISTED}>My name is not on the list</SelectItem>
+                {options.selfEnrol && <SelectItem value={NOT_LISTED}>My name is not on the list</SelectItem>}
               </SelectContent>
             </Select>
+            {!options.selfEnrol && (
+              <p className="text-[11px] text-muted-foreground">Not on the list? Please see one of the organisers.</p>
+            )}
           </div>
 
           {notListed && (
@@ -164,31 +193,53 @@ export default function CheckIn() {
             </div>
           )}
 
-          <div className="space-y-1.5">
+          {options.askGrade && <div className="space-y-1.5">
             <Label htmlFor="grade" className="text-xs">
               Grade <span className="text-muted-foreground">(as of today)</span>
             </Label>
             <Select value={grade} onValueChange={setGrade}>
               <SelectTrigger id="grade"><SelectValue placeholder="Choose" /></SelectTrigger>
               <SelectContent>
-                {GRADES.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                {gradesOf(roster.data).map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
+          </div>}
 
-          <div className="space-y-1.5">
+          {showEmail && <div className="space-y-1.5">
             <Label htmlFor="email" className="text-xs">
               Email {emailRequired
                 ? <span className="text-destructive">*</span>
-                : <span className="text-muted-foreground">(we already have one on file)</span>}
+                : <span className="text-muted-foreground">{emailNeeded ? "(optional)" : "(we already have one on file)"}</span>}
             </Label>
             <Input id="email" type="email" inputMode="email" value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder={emailRequired ? "you@nhs.net" : "Leave blank to keep the one on file"} />
-            <p className="text-[11px] text-muted-foreground">
-              Used only to send your certificate. Never shown to other trainees.
-            </p>
-          </div>
+              placeholder={emailNeeded ? "you@nhs.net" : "Leave blank to keep the one on file"} />
+            {isEvent ? (
+              <p className="text-[11px] leading-[16px] text-muted-foreground">
+                {privacyLine(boxes.length > 0)} Never shown to other delegates
+                {boxes.length ? `; if you tick nothing it's deleted ${RETENTION_DAYS} days after the event.` : `, and deleted ${RETENTION_DAYS} days after the event.`}
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {options.certificates === "off"
+                  ? "Used only to contact you about this day. Never shown to other attendees."
+                  : "Used only to send your certificate. Never shown to other attendees."}
+              </p>
+            )}
+          </div>}
+
+          {showEmail && boxes.length > 0 && (
+            <fieldset className="space-y-2.5">
+              <legend className="sr-only">Keeping in touch</legend>
+              {boxes.map((b) => (
+                <label key={b.id} className="flex cursor-pointer items-start gap-2.5 text-sm leading-[20px]">
+                  <Checkbox className="mt-0.5" checked={ticked.includes(b.id)}
+                    onCheckedChange={(v) => setTicked((cur) => (v ? [...cur, b.id] : cur.filter((x) => x !== b.id)))} />
+                  <span>{b.label}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {problem && <p className="text-sm text-destructive">{problem}</p>}
 
